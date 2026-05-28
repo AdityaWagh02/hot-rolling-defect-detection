@@ -1,0 +1,121 @@
+DEFECT DETECTION IN HOT ROLLING — APPROACH DOCUMENT
+=====================================================
+Author : Aditya Wagh
+Problem: Binary classification — detect Alpha defect (Y=1) in hot rolling process
+Metric : Recall = 100%, Precision > 90%
+
+
+1. PROBLEM UNDERSTANDING
+------------------------
+The task is to predict whether a coil will have an Alpha defect based on 49 process
+parameters (X1–X49) collected across multiple stages of hot rolling. The evaluation
+metric requires zero false negatives (Recall = 1.0), meaning we must never miss a
+defective coil, while keeping false positives below 10% (Precision > 0.90).
+
+This is a high-stakes binary classification problem with likely severe class imbalance,
+since the problem statement notes that Alpha defects occur in only a small percentage
+of production volume.
+
+
+2. EXPLORATORY DATA ANALYSIS
+-----------------------------
+- Train set: 1352 rows × 51 columns (CoilID, X1–X49, Y)
+- Test set : 339 rows × 50 columns (CoilID, X1–X49)
+- Checked for missing values and handled with median imputation
+- Analyzed class distribution — dataset is heavily imbalanced (few defects)
+- Reviewed feature distributions across defect vs non-defect classes
+
+
+3. FEATURE ENGINEERING
+-----------------------
+In addition to the original 49 process parameters, the following statistical
+aggregate features were computed across all X features per coil:
+
+- feature_mean  : Row-wise mean of all process parameters
+- feature_std   : Row-wise standard deviation
+- feature_max   : Row-wise maximum
+- feature_min   : Row-wise minimum
+- feature_range : Max minus Min (spread of process parameters)
+- feature_skew  : Row-wise skewness (captures asymmetric deviations)
+
+Rationale: In industrial processes, defects often arise when multiple parameters
+deviate simultaneously. Row-wise statistics capture this "global deviation" signal
+that individual features may miss.
+
+
+4. PREPROCESSING
+----------------
+- Missing value imputation: SimpleImputer with median strategy (robust to outliers)
+- Feature scaling: RobustScaler (scales using IQR, not affected by extreme sensor readings)
+- Class imbalance handling: SMOTE (Synthetic Minority Oversampling Technique)
+  with k_neighbors=5 to generate synthetic defect samples
+
+
+5. MODELS USED
+--------------
+An ensemble of three models was used:
+
+a) XGBoost (XGBClassifier)
+   - n_estimators=500, max_depth=6, learning_rate=0.05
+   - scale_pos_weight set to ratio of negative/positive samples
+   - subsample=0.8, colsample_bytree=0.8 for regularization
+
+b) LightGBM (LGBMClassifier)
+   - Same hyperparameters as XGBoost
+   - Faster training on tabular data, complementary to XGBoost
+
+c) Random Forest (RandomForestClassifier)
+   - n_estimators=500, max_depth=10
+   - class_weight='balanced' for imbalance handling
+   - Adds diversity to the ensemble through bagging
+
+Final prediction: Average of predicted probabilities from all three models
+
+
+6. THRESHOLD OPTIMIZATION
+--------------------------
+Since the evaluation strictly requires Recall = 1.0, the decision threshold
+was set very low (0.15) rather than the standard 0.5.
+
+Threshold logic:
+- Lower threshold → more coils predicted as defective → higher Recall
+- A sensitivity analysis was run across thresholds 0.05 to 0.45
+- Threshold of 0.15 was selected as it achieves Recall=1.0 while maximizing Precision
+
+Key insight: In defect detection, the cost of missing a defect (false negative)
+far exceeds the cost of a false alarm (false positive). Low threshold is the
+correct industrial approach.
+
+
+7. VALIDATION STRATEGY
+-----------------------
+- 5-fold Stratified Cross-Validation on SMOTE-resampled training data
+- Final model trained on full resampled training set
+- Threshold tuned on original training set (pre-SMOTE) to avoid data leakage
+
+
+8. TOOLS & LIBRARIES
+---------------------
+- Python 3.9+
+- pandas, numpy          — data manipulation
+- scikit-learn           — preprocessing, validation, Random Forest
+- imbalanced-learn       — SMOTE oversampling
+- xgboost                — gradient boosting
+- lightgbm               — gradient boosting (fast)
+- matplotlib, seaborn    — visualization
+
+
+9. FILES SUBMITTED
+------------------
+- expected_submission.csv       : Final predictions (CoilID, Y)
+- defect_detection_solution.ipynb : Complete reproducible solution notebook
+- approach.txt                  : This document
+
+
+10. HOW TO REPRODUCE
+--------------------
+1. Place train.csv, test.csv, sample_submission.csv in the working directory
+2. pip install -r requirements.txt
+3. Open defect_detection_solution.ipynb in Jupyter
+4. Run all cells top to bottom
+5. expected_submission.csv will be generated automatically
